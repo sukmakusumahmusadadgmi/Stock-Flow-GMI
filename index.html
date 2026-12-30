@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Rekap stok macet dan kebanyakan</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#f3f5f7;--card:#fff;--ink:#17232e;--mut:#5d6b78;--line:#d8dee4;--macet:#a82e3b;--lebih:#94600a;--aksi:#1f5f8b}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#121a21;--card:#1a242d;--ink:#e6edf2;--mut:#9aabb9;--line:#2e3b46;--macet:#ff8b95;--lebih:#f0bb58;--aksi:#7cc0ee}}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 'IBM Plex Sans',system-ui,sans-serif}
+main{max-width:1100px;margin:auto;padding:16px}h1{font-size:20px}
+input,select,button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:8px 10px}
+button{cursor:pointer}.bar{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+#kartu{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+#kartu button{text-align:left;border-top:5px solid var(--c);padding:14px}
+#kartu button[aria-pressed=true]{outline:2px solid var(--c)}
+#kartu b{display:block;font-size:30px;color:var(--c)}
+.wrap{overflow:auto;background:var(--card);border:1px solid var(--line)}
+table{border-collapse:collapse;width:100%}th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th{cursor:pointer;color:var(--mut)}th:first-child,td:first-child{text-align:left;white-space:normal;min-width:200px}
+tr.p{cursor:pointer}.MACET{color:var(--macet)}.KEBANYAKAN{color:var(--lebih)}
+.det td{text-align:left;white-space:normal;color:var(--mut)}
+dialog{background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:10px;max-width:420px}
+dialog label{display:block;margin:4px 0}[hidden]{display:none!important}
+</style></head><body><main>
+<h1>Rekap stok macet dan kebanyakan</h1>
+<div id="login" class="bar"><input id="pw" type="password" placeholder="Password" aria-label="Password"><button id="masuk">Buka data</button><span id="pesan" role="status"></span></div>
+<div id="app" hidden>
+<div id="kartu"></div>
+<div class="bar">
+<input id="cari" type="search" placeholder="Cari nama atau SKU" aria-label="Cari">
+<select id="status" aria-label="Status"></select><select id="brand" aria-label="Brand"></select><select id="gudang" aria-label="Gudang"></select>
+<button id="ekspor">Export ke Excel</button></div>
+<p id="info"></p>
+<div class="wrap"><table id="tabel"></table></div>
+</div>
+<dialog id="dlg">
+<b>Data yang diexport</b>
+<label><input type="checkbox" id="xRekap" checked> Rekap produk</label>
+<label><input type="checkbox" id="xImei" checked> Daftar IMEI</label>
+<label><input type="checkbox" id="xBrand"> Ringkasan per brand</label>
+<p><select id="cakupan"><option value="layar">Sesuai saringan di layar</option><option value="semua">Semua produk dan gudang</option></select></p>
+<b>Kolom rekap produk</b><div id="kolom"></div>
+<div class="bar"><button id="unduh">Unduh Excel</button><button id="tutup">Batal</button></div>
+</dialog>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script>
+const API_URL='https://script.google.com/macros/s/AKfycbxD1rteQGBunsHI7xaU5SjJs2e34-vgQf3vL7ku0cO4_zOw5fg14OcXEco6EG6fV_QGVg/exec';
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const rp=n=>'Rp'+Math.round(n).toLocaleString('id-ID');
+const KOL=[['nama','Produk'],['brand','Brand'],['sku','SKU'],['status','Status'],['stok','Stok'],['jual30','Terjual 30 hari'],['jual92','Terjual 92 hari'],['target','Target stok'],['lebih','Kelebihan'],['umur','Umur tertua (hari)'],['modal','Modal (Rp)'],['supplier','Supplier']];
+const TAMPIL=['nama','status','stok','jual30','jual92','lebih','umur','modal'];
+let P=[],U=[],urut='modal',arah=-1,buka=null;
+const obj=(h,r)=>Object.fromEntries(h.map((k,i)=>[k,r[i]]));
+
+async function masuk(){
+  $('pesan').textContent='Memuat data…';
+  try{
+    const d=await(await fetch(API_URL,{method:'POST',body:JSON.stringify({password:$('pw').value})})).json();
+    if(!d.ok){$('pesan').textContent=d.pesan;return}
+    P=d.produk.slice(1).map(r=>obj(d.produk[0],r));
+    U=d.unit.slice(1).map(r=>obj(d.unit[0],r));
+    const opsi=(id,label,list)=>$(id).innerHTML=`<option value="">${label}</option>`+list.map(v=>`<option>${esc(v)}</option>`).join('');
+    const unik=(a,k)=>[...new Set(a.map(x=>x[k]))].sort();
+    opsi('brand','Semua brand',unik(P,'brand'));opsi('gudang','Semua gudang',unik(U,'gudang'));
+    opsi('status','Macet + kebanyakan',[...unik(P,'status'),'SEMUA STATUS']);
+    $('login').hidden=true;$('app').hidden=false;gambar();
+  }catch(e){$('pesan').textContent='Gagal memuat. Periksa URL Apps Script dan izin aksesnya.'}
+}
+function dasar(semua){
+  const q=semua?'':$('cari').value.toLowerCase(),b=semua?'':$('brand').value,g=semua?'':$('gudang').value;
+  let a=P.filter(p=>(!b||p.brand===b)&&(p.nama+' '+p.sku).toLowerCase().includes(q));
+  if(g)a=a.map(p=>{const u=U.filter(x=>x.id===p.id&&x.gudang===g);return{...p,stok:u.length,modal:u.reduce((s,x)=>s+ +x.modal,0),umur:Math.max(0,...u.map(x=>+x.umur))}}).filter(p=>p.stok);
+  return a;
+}
+const cocok=p=>{const s=$('status').value;return s==='SEMUA STATUS'||(s?p.status===s:p.status==='MACET'||p.status==='KEBANYAKAN')};
+const tampil=()=>dasar().filter(cocok).sort((a,b)=>(a[urut]>b[urut]?1:a[urut]<b[urut]?-1:0)*arah);
+const unitDari=a=>{const g=$('cakupan').value==='semua'?'':$('gudang').value,id=new Set(a.map(p=>p.id));return U.filter(u=>id.has(u.id)&&(!g||u.gudang===g))};
+
+function gambar(){
+  const d=dasar(),a=tampil(),g=$('gudang').value;
+  $('kartu').innerHTML=[['MACET','Macet','macet'],['KEBANYAKAN','Kebanyakan','lebih']].map(([s,n,c])=>{
+    const x=d.filter(p=>p.status===s);
+    return`<button data-s="${s}" aria-pressed="${$('status').value===s}" style="--c:var(--${c})">${n}<b>${x.length} produk</b>${x.reduce((t,p)=>t+ +p.stok,0).toLocaleString('id-ID')} unit, modal ${rp(x.reduce((t,p)=>t+ +p.modal,0))}</button>`}).join('');
+  $('info').textContent=`${a.length} produk tampil.`+(g?` Stok, modal, dan umur khusus ${g}; status dan kelebihan dihitung dari semua gudang.`:'');
+  const k=KOL.filter(c=>TAMPIL.includes(c[0]));
+  $('tabel').innerHTML='<tr>'+k.map(c=>`<th data-k="${c[0]}">${c[1]}${urut===c[0]?(arah>0?' ▲':' ▼'):''}</th>`).join('')+'</tr>'+a.map(p=>{
+    let h=`<tr class="p" tabindex="0" data-id="${esc(p.id)}">`+k.map(([f])=>`<td class="${f==='status'?p.status:''}">${f==='modal'?rp(p[f]):esc(p[f])}</td>`).join('')+'</tr>';
+    if(buka===p.id){const u=U.filter(x=>x.id===p.id&&(!g||x.gudang===g));
+      h+=`<tr class="det"><td colspan="${k.length}">SKU: ${esc(p.sku)}<br>Supplier: ${esc(p.supplier)}<br>`+(u.length?u.map(x=>`${esc(x.gudang)}, IMEI ${esc(x.imei)}, ${esc(x.umur)} hari`).join('<br>'):'Tidak ada unit di stok.')+'</td></tr>'}
+    return h}).join('');
+}
+$('masuk').onclick=masuk;$('pw').onkeydown=e=>{if(e.key==='Enter')masuk()};
+['cari','status','brand','gudang'].forEach(i=>$(i).oninput=gambar);
+$('kartu').onclick=e=>{const b=e.target.closest('button');if(b){$('status').value=$('status').value===b.dataset.s?'':b.dataset.s;gambar()}};
+$('tabel').onclick=e=>{const h=e.target.closest('th'),r=e.target.closest('tr.p');
+  if(h){arah=urut===h.dataset.k?-arah:-1;urut=h.dataset.k}else if(r)buka=buka===r.dataset.id?null:r.dataset.id;else return;gambar()};
+$('tabel').onkeydown=e=>{if(e.key==='Enter')e.target.click()};
+$('kolom').innerHTML=KOL.map(c=>`<label><input type="checkbox" value="${c[0]}" checked> ${c[1]}</label>`).join('');
+$('ekspor').onclick=()=>$('dlg').showModal();$('tutup').onclick=()=>$('dlg').close();
+$('unduh').onclick=()=>{
+  const a=$('cakupan').value==='semua'?dasar(true):tampil(),wb=XLSX.utils.book_new();
+  const tambah=(n,rows)=>XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(rows),n);
+  const k=KOL.filter(c=>$('kolom').querySelector(`[value=${c[0]}]`).checked);
+  if($('xRekap').checked&&k.length)tambah('Rekap produk',a.map(p=>Object.fromEntries(k.map(([f,n])=>[n,p[f]]))));
+  if($('xImei').checked){const m=new Map(a.map(p=>[p.id,p]));
+    tambah('Daftar IMEI',unitDari(a).map(u=>({Produk:m.get(u.id).nama,Status:m.get(u.id).status,Gudang:u.gudang,IMEI:String(u.imei),'Tgl masuk':u.tglMasuk,'Umur (hari)':u.umur,'Modal (Rp)':u.modal})))}
+  if($('xBrand').checked){const r={};a.forEach(p=>{const x=r[p.brand+p.status]??={Brand:p.brand,Status:p.status,Produk:0,Stok:0,'Modal (Rp)':0};x.Produk++;x.Stok+=+p.stok;x['Modal (Rp)']+=+p.modal});tambah('Per brand',Object.values(r))}
+  if(!wb.SheetNames.length){alert('Pilih minimal satu data.');return}
+  XLSX.writeFile(wb,'Rekap_Stok.xlsx');$('dlg').close();
+};
+</script></body></html>
